@@ -19,7 +19,15 @@ import { FileSources } from './types/files';
 import { MCPServersSchema } from './mcp';
 export { MAX_SUBAGENTS } from './limits';
 
-export const defaultSocialLogins = ['google', 'facebook', 'openid', 'github', 'discord', 'saml'];
+export const defaultSocialLogins = [
+  'google',
+  'facebook',
+  'openid',
+  'feishu',
+  'github',
+  'discord',
+  'saml',
+];
 
 export const BASE_ONLY_CONFIG_SECTIONS = [] as const;
 
@@ -854,26 +862,32 @@ export const endpointSchema = baseEndpointSchema.merge(
 export type TEndpoint = z.infer<typeof endpointSchema>;
 
 export const openAICompatibleEndpointName = 'OpenAI-compatible';
+export const goerEndpointName = 'Goer';
+export const openAICompatibleEndpointNames = [openAICompatibleEndpointName, goerEndpointName];
 
-export function getOpenAICompatibleEndpoint(): Partial<TEndpoint> {
+export function getOpenAICompatibleEndpoint(
+  name = openAICompatibleEndpointName,
+): Partial<TEndpoint> {
   return {
-    name: openAICompatibleEndpointName,
+    name,
     apiKey: AuthType.USER_PROVIDED,
     baseURL: AuthType.USER_PROVIDED,
     models: {
       default: [],
       fetch: true,
     },
-    modelDisplayLabel: openAICompatibleEndpointName,
+    modelDisplayLabel: name,
   };
 }
 
-export function getOpenAICompatibleEndpointConfig(): Partial<TConfig> {
+export function getOpenAICompatibleEndpointConfig(
+  name = openAICompatibleEndpointName,
+): Partial<TConfig> {
   return {
     type: EModelEndpoint.custom,
     userProvide: true,
     userProvideURL: true,
-    modelDisplayLabel: openAICompatibleEndpointName,
+    modelDisplayLabel: name,
   };
 }
 
@@ -1349,11 +1363,14 @@ export type TStartupConfig = {
   githubLoginEnabled: boolean;
   googleLoginEnabled: boolean;
   openidLoginEnabled: boolean;
+  feishuLoginEnabled: boolean;
   appleLoginEnabled: boolean;
   samlLoginEnabled: boolean;
   openidLabel: string;
   openidImageUrl: string;
   openidAutoRedirect: boolean;
+  feishuLabel: string;
+  feishuAutoRedirect: boolean;
   samlLabel: string;
   samlImageUrl: string;
   /** LDAP Auth Configuration */
@@ -1766,15 +1783,12 @@ export function getCustomEndpoints(
   customEndpoints: TCustomEndpoints | null | undefined,
 ): NonNullable<TCustomEndpoints> {
   const endpoints = Array.isArray(customEndpoints) ? customEndpoints : [];
-  const hasOpenAICompatible = endpoints.some(
-    (endpoint) => normalizeEndpointName(endpoint.name ?? '') === openAICompatibleEndpointName,
-  );
+  const endpointNames = new Set(endpoints.map((endpoint) => normalizeEndpointName(endpoint.name)));
+  const missingEndpoints = openAICompatibleEndpointNames
+    .filter((name) => !endpointNames.has(name))
+    .map((name) => getOpenAICompatibleEndpoint(name));
 
-  if (hasOpenAICompatible) {
-    return endpoints;
-  }
-
-  return [...endpoints, getOpenAICompatibleEndpoint()];
+  return [...endpoints, ...missingEndpoints];
 }
 
 export type TProviderSchema =
@@ -1839,6 +1853,7 @@ export const alternateName = {
   [KnownEndpoints.vercel]: 'Vercel',
   [KnownEndpoints.helicone]: 'Helicone',
   [openAICompatibleEndpointName]: openAICompatibleEndpointName,
+  [goerEndpointName]: goerEndpointName,
 };
 
 const sharedOpenAIModels = [

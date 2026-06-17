@@ -31,6 +31,21 @@ function headersFingerprint(headers: Record<string, string> | undefined): string
   return crypto.createHash('sha256').update(JSON.stringify(ordered)).digest('hex').slice(0, 16);
 }
 
+function parseUserProvidedModels(models: UserKeyValues['models']): string[] {
+  if (Array.isArray(models)) {
+    return models.map((model) => model.trim()).filter(Boolean);
+  }
+
+  if (typeof models !== 'string') {
+    return [];
+  }
+
+  return models
+    .split(/[,\n]+/)
+    .map((model) => model.trim())
+    .filter(Boolean);
+}
+
 interface ResolvedEndpoint {
   name: string;
   endpoint: TEndpoint;
@@ -215,6 +230,12 @@ export function createLoadConfigModels(deps: LoadConfigModelsDeps) {
         const resolvedBaseURL = baseURLIsUserProvided ? userKeyValues?.baseURL : BASE_URL;
 
         if (resolvedApiKey && resolvedBaseURL) {
+          const userModels = parseUserProvidedModels(userKeyValues?.models);
+          if (userModels.length > 0) {
+            modelsConfig[name] = userModels;
+            continue;
+          }
+
           if (baseURLIsUserProvided && validateEndpointURL) {
             try {
               await validateEndpointURL(

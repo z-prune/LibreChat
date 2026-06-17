@@ -28,6 +28,11 @@ export interface IUser extends Document {
   githubId?: string;
   discordId?: string;
   appleId?: string;
+  feishuId?: string;
+  userNo?: string;
+  telephone?: string;
+  gender?: '1' | '2';
+  feishuEnabled?: boolean;
   plugins?: string[];
   openidIssuer?: string;
   twoFactorEnabled?: boolean;

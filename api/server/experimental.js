@@ -398,6 +398,7 @@ if (cluster.isMaster) {
 
     /** Routes */
     app.use('/oauth', routes.oauth);
+    app.use('/auth/feishu', routes.feishu);
     app.use('/api/auth', routes.auth);
     app.use('/api/admin', routes.adminAuth);
     app.use('/api/admin/skills', routes.adminSkills);

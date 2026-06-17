@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import yaml from 'js-yaml';
 import { Types } from 'mongoose';
 import { logger } from '@librechat/data-schemas';
@@ -541,6 +542,10 @@ function successResult(
     result.artifact = artifact;
   }
   return result;
+}
+
+function sha256Text(content: string): string {
+  return createHash('sha256').update(content, 'utf8').digest('hex');
 }
 
 function guessMimeType(filename: string): string {
@@ -1456,6 +1461,21 @@ async function loadSandboxTextForAuthoring({
   }
 }
 
+function sandboxContextFromWriteResult(
+  baseContext: SandboxSessionContext | undefined,
+  writeResult: Awaited<ReturnType<NonNullable<ToolExecuteOptions['writeSandboxFile']>>>,
+): SandboxSessionContext | undefined {
+  const session_id = writeResult?.session_id ?? baseContext?.session_id;
+  const files = writeResult?.files ?? baseContext?.files;
+  if (!session_id && !files) {
+    return undefined;
+  }
+  return {
+    ...(session_id ? { session_id } : {}),
+    ...(files ? { files } : {}),
+  };
+}
+
 async function writeSandboxTextForAuthoring({
   tc,
   options,
@@ -1503,6 +1523,31 @@ async function writeSandboxTextForAuthoring({
     return errorResult(tc, `Failed to write "${filePath}" to the code-execution sandbox.`);
   }
 
+  const verificationContext = sandboxContextFromWriteResult(ctx, writeResult);
+  const verification = await loadSandboxTextForAuthoring({
+    filePath,
+    tc,
+    options,
+    req,
+    sandboxContext: verificationContext,
+  });
+  if (verification.status !== 'loaded') {
+    const message =
+      verification.status === 'missing'
+        ? `File "${filePath}" was not found after writing.`
+        : verification.message;
+    return errorResult(tc, `Write verification failed for "${filePath}": ${message}`);
+  }
+  const expectedBytes = Buffer.byteLength(content, 'utf8');
+  const actualHash = sha256Text(verification.content);
+  const expectedHash = sha256Text(content);
+  if (verification.bytes !== expectedBytes || actualHash !== expectedHash) {
+    return errorResult(
+      tc,
+      `Write verification failed for "${filePath}": expected ${expectedBytes} bytes (${expectedHash}), read back ${verification.bytes} bytes (${actualHash}).`,
+    );
+  }
+
   const diff =
     oldContent !== undefined ? createUnifiedDiff(filePath, oldContent, content) : undefined;
   const action = created ? 'Created' : 'Updated';
@@ -1511,6 +1556,9 @@ async function writeSandboxTextForAuthoring({
     path: filePath,
     [HOST_FILE_AUTHORING_ARTIFACT_KEY]: true,
     bytes_written: Buffer.byteLength(content, 'utf8'),
+    bytes_verified: verification.bytes,
+    sha256: expectedHash,
+    verification: 'read_back',
     created,
     ...(diff ? { diff } : {}),
     ...(writeResult.session_id ? { session_id: writeResult.session_id } : {}),

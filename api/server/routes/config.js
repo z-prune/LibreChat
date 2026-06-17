@@ -3,8 +3,10 @@ const {
   isEnabled,
   getBalanceConfig,
   getCloudFrontConfig,
+  getFeishuSsoConfig,
   resolveBuildInfo,
   resolveTitleTiming,
+  isFeishuSsoLoginEnabled,
   sanitizeModelSpecs,
 } = require('@librechat/api');
 const { EModelEndpoint, defaultSocialLogins } = require('librechat-data-provider');
@@ -61,6 +63,7 @@ function buildPreLoginPayload() {
     !!process.env.SAML_SESSION_SECRET;
 
   const ldap = getLdapConfig();
+  const feishuSsoConfig = getFeishuSsoConfig();
 
   /** @type {Partial<TStartupConfig>} */
   const payload = {
@@ -78,6 +81,9 @@ function buildPreLoginPayload() {
     openidLabel: process.env.OPENID_BUTTON_LABEL || 'Continue with OpenID',
     openidImageUrl: process.env.OPENID_IMAGE_URL,
     openidAutoRedirect: isEnabled(process.env.OPENID_AUTO_REDIRECT),
+    feishuLoginEnabled: isFeishuSsoLoginEnabled(feishuSsoConfig),
+    feishuLabel: feishuSsoConfig.buttonLabel,
+    feishuAutoRedirect: feishuSsoConfig.autoRedirect,
     samlLoginEnabled: !isOpenIdEnabled && isSamlEnabled,
     samlLabel: process.env.SAML_BUTTON_LABEL,
     samlImageUrl: process.env.SAML_IMAGE_URL,

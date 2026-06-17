@@ -1981,8 +1981,12 @@ describe('createToolExecuteHandler', () => {
     }
 
     it('creates a sandbox file when it does not already exist', async () => {
-      const readSandboxFile = jest.fn(async () => {
-        throw new Error('cat: /mnt/data/new.txt: No such file or directory');
+      const readSandboxFile = jest.fn(async ({ session_id }: { session_id?: string } = {}) => {
+        if (readSandboxFile.mock.calls.length === 1) {
+          throw new Error('cat: /mnt/data/new.txt: No such file or directory');
+        }
+        expect(session_id).toBe('sess-new');
+        return { content: 'hello world' };
       });
       const writeSandboxFile = jest.fn(async () => ({
         stdout: 'WROTE 11 bytes to /mnt/data/new.txt\n',
@@ -2014,6 +2018,8 @@ describe('createToolExecuteHandler', () => {
       expect(result.artifact).toMatchObject({
         path: '/mnt/data/new.txt',
         created: true,
+        bytes_verified: 11,
+        verification: 'read_back',
         session_id: 'sess-new',
         files: [{ id: 'file-new', name: 'new.txt' }],
       });
@@ -2050,13 +2056,17 @@ describe('createToolExecuteHandler', () => {
     });
 
     it('edits a sandbox file and returns diff, strategies, and session artifact', async () => {
+      const readSandboxFile = jest
+        .fn()
+        .mockResolvedValueOnce({ content: 'alpha old\n' })
+        .mockResolvedValueOnce({ content: 'alpha new\n' });
       const writeSandboxFile = jest.fn(async () => ({
         stdout: 'WROTE 10 bytes to /mnt/data/edit.txt\n',
         session_id: 'sess-edit',
         files: [{ id: 'file-edit', name: 'edit.txt', storage_session_id: 'sess-edit' }],
       }));
       const handler = makeSandboxAuthoringHandler({
-        readSandboxFile: jest.fn(async () => ({ content: 'alpha old\n' })),
+        readSandboxFile,
         writeSandboxFile,
       });
 
@@ -2080,6 +2090,8 @@ describe('createToolExecuteHandler', () => {
         path: '/mnt/data/edit.txt',
         edits: 1,
         strategies: ['exact'],
+        bytes_verified: 10,
+        verification: 'read_back',
         session_id: 'sess-edit',
       });
       expect(writeSandboxFile).toHaveBeenCalledWith(
@@ -2090,9 +2102,43 @@ describe('createToolExecuteHandler', () => {
       );
     });
 
+    it('rejects sandbox writes that fail read-back verification', async () => {
+      const readSandboxFile = jest
+        .fn()
+        .mockImplementationOnce(async () => {
+          throw new Error('cat: /mnt/data/bad.txt: No such file or directory');
+        })
+        .mockResolvedValueOnce({ content: 'truncated' });
+      const writeSandboxFile = jest.fn(async () => ({
+        stdout: 'WROTE 13 bytes to /mnt/data/bad.txt\n',
+        session_id: 'sess-bad',
+      }));
+      const handler = makeSandboxAuthoringHandler({
+        readSandboxFile,
+        writeSandboxFile,
+      });
+
+      const [result] = await invokeHandler(handler, [
+        {
+          id: 'call_create_bad_sandbox',
+          name: 'create_file',
+          args: {
+            file_path: '/mnt/data/bad.txt',
+            content: 'complete text',
+          },
+        },
+      ]);
+
+      expect(result.status).toBe('error');
+      expect(result.errorMessage).toContain('Write verification failed');
+      expect(result.errorMessage).toContain('expected 13 bytes');
+      expect(readSandboxFile).toHaveBeenCalledTimes(2);
+    });
+
     it('propagates newly created sandbox sessions to queued same-path authoring calls', async () => {
       let readCount = 0;
       let writeCount = 0;
+      let storedContent = '';
       const sandboxFiles = [
         { id: 'file-queued', name: 'queued.txt', storage_session_id: 'sess-new' },
       ];
@@ -2111,7 +2157,7 @@ describe('createToolExecuteHandler', () => {
 
           expect(session_id).toBe('sess-new');
           expect(files).toEqual(sandboxFiles);
-          return { content: 'hello world\n' };
+          return { content: storedContent };
         },
       );
       const writeSandboxFile = jest.fn(
@@ -2134,6 +2180,7 @@ describe('createToolExecuteHandler', () => {
             expect(files).toEqual(sandboxFiles);
             expect(content).toBe('goodbye world\n');
           }
+          storedContent = content;
           return {
             stdout: `WROTE ${content.length} bytes to /mnt/data/queued.txt\n`,
             session_id: 'sess-new',
@@ -2167,7 +2214,7 @@ describe('createToolExecuteHandler', () => {
       ]);
 
       expect(results.map((result) => result.status)).toEqual(['success', 'success']);
-      expect(readSandboxFile).toHaveBeenCalledTimes(2);
+      expect(readSandboxFile).toHaveBeenCalledTimes(4);
       expect(writeSandboxFile).toHaveBeenCalledTimes(2);
     });
 

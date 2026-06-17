@@ -22,8 +22,11 @@ const mockStartupConfig = {
     githubLoginEnabled: true,
     googleLoginEnabled: true,
     openidLoginEnabled: true,
+    feishuLoginEnabled: false,
     openidLabel: 'Test OpenID',
     openidImageUrl: 'http://test-server.com',
+    feishuLabel: 'Feishu SSO',
+    feishuAutoRedirect: false,
     samlLoginEnabled: true,
     samlLabel: 'Test SAML',
     samlImageUrl: 'http://test-server.com',
@@ -112,6 +115,10 @@ const setup = ({
   };
 };
 
+afterEach(() => {
+  window.history.replaceState({}, '', '/');
+});
+
 jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
   useOutletContext: () => ({
@@ -150,6 +157,27 @@ test('renders login form', () => {
   expect(getByRole('link', { name: /Test SAML/i })).toHaveAttribute(
     'href',
     'mock-server/oauth/saml',
+  );
+});
+
+test('renders Feishu SSO without requiring social login enablement or socialLogins entry', () => {
+  window.history.replaceState({}, '', '/login?redirect_to=%2Fc%2Fabc123');
+  const { getByRole } = setup({
+    useGetStartupConfigReturnValue: {
+      ...mockStartupConfig,
+      data: {
+        ...mockStartupConfig.data,
+        socialLogins: ['google'],
+        socialLoginEnabled: false,
+        feishuLoginEnabled: true,
+        feishuLabel: 'Goer SSO',
+      },
+    },
+  });
+
+  expect(getByRole('link', { name: /Goer SSO/i })).toHaveAttribute(
+    'href',
+    'mock-server/auth/feishu?redirect=%2Fc%2Fabc123',
   );
 });
 

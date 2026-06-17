@@ -3,7 +3,7 @@ import {
   EModelEndpoint,
   isAgentsEndpoint,
   orderEndpointsConfig,
-  openAICompatibleEndpointName,
+  openAICompatibleEndpointNames,
   defaultAgentCapabilities,
   getOpenAICompatibleEndpointConfig,
 } from 'librechat-data-provider';
@@ -54,8 +54,12 @@ export function createEndpointsConfigService(deps: EndpointsConfigDeps): {
       ...customEndpointsConfig,
     };
 
-    if (includeOpenAICompatibleEndpoint && !mergedConfig[openAICompatibleEndpointName]) {
-      mergedConfig[openAICompatibleEndpointName] = getOpenAICompatibleEndpointConfig();
+    if (includeOpenAICompatibleEndpoint) {
+      for (const name of openAICompatibleEndpointNames) {
+        if (!mergedConfig[name]) {
+          mergedConfig[name] = getOpenAICompatibleEndpointConfig(name);
+        }
+      }
     }
 
     if (appConfig.endpoints?.[EModelEndpoint.azureOpenAI]) {

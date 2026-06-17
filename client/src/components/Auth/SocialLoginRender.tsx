@@ -7,12 +7,15 @@ import {
   AppleIcon,
   SamlIcon,
 } from '@librechat/client';
+import type { ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import type { TStartupConfig } from 'librechat-data-provider';
 
 import SocialButton from './SocialButton';
+import { buildFeishuSsoHref } from './feishu';
 
 import { useLocalize } from '~/hooks';
-
-import { TStartupConfig } from 'librechat-data-provider';
+import { REDIRECT_PARAM } from '~/utils';
 
 function SocialLoginRender({
   startupConfig,
@@ -20,13 +23,19 @@ function SocialLoginRender({
   startupConfig: TStartupConfig | null | undefined;
 }) {
   const localize = useLocalize();
+  const [searchParams] = useSearchParams();
 
   if (!startupConfig) {
     return null;
   }
 
-  const providerComponents = {
-    discord: startupConfig.discordLoginEnabled && (
+  const socialLoginEnabled = startupConfig.socialLoginEnabled;
+  const feishuLoginEnabled = startupConfig.feishuLoginEnabled;
+  const redirectTo = searchParams.get(REDIRECT_PARAM);
+  const feishuHref = buildFeishuSsoHref({ serverDomain: startupConfig.serverDomain, redirectTo });
+
+  const providerComponents: Record<string, ReactNode> = {
+    discord: socialLoginEnabled && startupConfig.discordLoginEnabled && (
       <SocialButton
         key="discord"
         enabled={startupConfig.discordLoginEnabled}
@@ -37,7 +46,7 @@ function SocialLoginRender({
         id="discord"
       />
     ),
-    facebook: startupConfig.facebookLoginEnabled && (
+    facebook: socialLoginEnabled && startupConfig.facebookLoginEnabled && (
       <SocialButton
         key="facebook"
         enabled={startupConfig.facebookLoginEnabled}
@@ -48,7 +57,7 @@ function SocialLoginRender({
         id="facebook"
       />
     ),
-    github: startupConfig.githubLoginEnabled && (
+    github: socialLoginEnabled && startupConfig.githubLoginEnabled && (
       <SocialButton
         key="github"
         enabled={startupConfig.githubLoginEnabled}
@@ -59,7 +68,7 @@ function SocialLoginRender({
         id="github"
       />
     ),
-    google: startupConfig.googleLoginEnabled && (
+    google: socialLoginEnabled && startupConfig.googleLoginEnabled && (
       <SocialButton
         key="google"
         enabled={startupConfig.googleLoginEnabled}
@@ -70,7 +79,7 @@ function SocialLoginRender({
         id="google"
       />
     ),
-    apple: startupConfig.appleLoginEnabled && (
+    apple: socialLoginEnabled && startupConfig.appleLoginEnabled && (
       <SocialButton
         key="apple"
         enabled={startupConfig.appleLoginEnabled}
@@ -81,7 +90,7 @@ function SocialLoginRender({
         id="apple"
       />
     ),
-    openid: startupConfig.openidLoginEnabled && (
+    openid: socialLoginEnabled && startupConfig.openidLoginEnabled && (
       <SocialButton
         key="openid"
         enabled={startupConfig.openidLoginEnabled}
@@ -98,7 +107,18 @@ function SocialLoginRender({
         id="openid"
       />
     ),
-    saml: startupConfig.samlLoginEnabled && (
+    feishu: feishuLoginEnabled && (
+      <SocialButton
+        key="feishu"
+        enabled={startupConfig.feishuLoginEnabled}
+        serverDomain={startupConfig.serverDomain}
+        href={feishuHref}
+        Icon={OpenIDIcon}
+        label={startupConfig.feishuLabel}
+        id="feishu"
+      />
+    ),
+    saml: socialLoginEnabled && startupConfig.samlLoginEnabled && (
       <SocialButton
         key="saml"
         enabled={startupConfig.samlLoginEnabled}
@@ -117,22 +137,27 @@ function SocialLoginRender({
     ),
   };
 
+  const providerOrder = startupConfig.socialLogins ?? [];
+  const providerButtons = [
+    ...providerOrder.map((provider) => providerComponents[provider] || null),
+    ...(providerOrder.includes('feishu') ? [] : [providerComponents.feishu || null]),
+  ];
+  const hasProviderButtons = providerButtons?.some(Boolean);
+
   return (
-    startupConfig.socialLoginEnabled && (
+    hasProviderButtons && (
       <>
         {startupConfig.emailLoginEnabled && (
           <>
             <div className="relative mt-6 flex w-full items-center justify-center border border-t border-gray-300 uppercase dark:border-gray-600">
               <div className="absolute bg-white px-3 text-xs text-black dark:bg-gray-900 dark:text-white">
-                Or
+                {localize('com_auth_or')}
               </div>
             </div>
             <div className="mt-8" />
           </>
         )}
-        <div className="mt-2">
-          {startupConfig.socialLogins?.map((provider) => providerComponents[provider] || null)}
-        </div>
+        <div className="mt-2">{providerButtons}</div>
       </>
     )
   );

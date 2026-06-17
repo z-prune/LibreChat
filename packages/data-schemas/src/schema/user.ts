@@ -92,6 +92,22 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
     appleId: {
       type: String,
     },
+    feishuId: {
+      type: String,
+    },
+    userNo: {
+      type: String,
+    },
+    telephone: {
+      type: String,
+    },
+    gender: {
+      type: String,
+      enum: ['1', '2'],
+    },
+    feishuEnabled: {
+      type: Boolean,
+    },
     plugins: {
       type: Array,
     },
@@ -179,6 +195,7 @@ const oAuthIdFields = [
   'githubId',
   'discordId',
   'appleId',
+  'feishuId',
 ] as const;
 
 for (const field of oAuthIdFields) {

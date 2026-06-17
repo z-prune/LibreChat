@@ -3,11 +3,12 @@ import { ErrorTypes, registerPage } from 'librechat-data-provider';
 import { OpenIDIcon, useToastContext } from '@librechat/client';
 import { useOutletContext, useSearchParams, useLocation } from 'react-router-dom';
 import type { TLoginLayoutContext } from '~/common';
-import { getLoginError, persistRedirectToSession } from '~/utils';
+import { REDIRECT_PARAM, getLoginError, persistRedirectToSession } from '~/utils';
 import { ErrorMessage } from '~/components/Auth/ErrorMessage';
 import SocialButton from '~/components/Auth/SocialButton';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { useLocalize } from '~/hooks';
+import { buildFeishuSsoHref } from './feishu';
 import LoginForm from './LoginForm';
 
 interface LoginLocationState {
@@ -22,18 +23,22 @@ function Login() {
 
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
+  const locationState = location.state as LoginLocationState | null;
   const disableAutoRedirect = searchParams.get('redirect') === 'false';
+  const redirectTo = searchParams.get(REDIRECT_PARAM) ?? locationState?.redirect_to ?? null;
+  const feishuHref = startupConfig?.serverDomain
+    ? buildFeishuSsoHref({ serverDomain: startupConfig.serverDomain, redirectTo })
+    : undefined;
 
   const [isAutoRedirectDisabled, setIsAutoRedirectDisabled] = useState(disableAutoRedirect);
 
   useEffect(() => {
-    const redirectTo = searchParams.get('redirect_to');
-    if (redirectTo) {
-      persistRedirectToSession(redirectTo);
+    const redirect = searchParams.get(REDIRECT_PARAM);
+    if (redirect) {
+      persistRedirectToSession(redirect);
     } else {
-      const state = location.state as LoginLocationState | null;
-      if (state?.redirect_to) {
-        persistRedirectToSession(state.redirect_to);
+      if (locationState?.redirect_to) {
+        persistRedirectToSession(locationState.redirect_to);
       }
     }
 
@@ -47,7 +52,7 @@ function Login() {
       newParams.delete('error');
       setSearchParams(newParams, { replace: true });
     }
-  }, [searchParams, setSearchParams, showToast, localize, location.state]);
+  }, [searchParams, setSearchParams, showToast, localize, locationState]);
 
   useEffect(() => {
     if (disableAutoRedirect) {
@@ -58,40 +63,59 @@ function Login() {
     }
   }, [disableAutoRedirect, searchParams, setSearchParams]);
 
-  const shouldAutoRedirect =
+  const shouldOpenIdAutoRedirect = Boolean(
     startupConfig?.openidLoginEnabled &&
-    startupConfig?.openidAutoRedirect &&
-    startupConfig?.serverDomain &&
-    !isAutoRedirectDisabled;
+      startupConfig?.openidAutoRedirect &&
+      startupConfig?.serverDomain &&
+      !isAutoRedirectDisabled,
+  );
+  const shouldFeishuAutoRedirect = Boolean(
+    !shouldOpenIdAutoRedirect &&
+      startupConfig?.feishuLoginEnabled &&
+      startupConfig?.feishuAutoRedirect &&
+      startupConfig?.serverDomain &&
+      !isAutoRedirectDisabled,
+  );
+  const shouldAutoRedirect = shouldOpenIdAutoRedirect || shouldFeishuAutoRedirect;
 
   useEffect(() => {
-    if (shouldAutoRedirect) {
+    if (shouldOpenIdAutoRedirect && startupConfig) {
       console.log('Auto-redirecting to OpenID provider...');
       window.location.href = `${startupConfig.serverDomain}/oauth/openid`;
+      return;
     }
-  }, [shouldAutoRedirect, startupConfig]);
+    if (shouldFeishuAutoRedirect && feishuHref) {
+      console.log('Auto-redirecting to Feishu SSO provider...');
+      window.location.href = feishuHref;
+    }
+  }, [shouldOpenIdAutoRedirect, shouldFeishuAutoRedirect, startupConfig, feishuHref]);
 
-  if (shouldAutoRedirect) {
+  if (shouldAutoRedirect && startupConfig) {
+    const redirectLabel = shouldFeishuAutoRedirect
+      ? startupConfig.feishuLabel
+      : startupConfig.openidLabel;
+    const redirectHref = shouldFeishuAutoRedirect ? feishuHref : undefined;
     return (
       <div className="flex min-h-screen flex-col items-center justify-center p-4">
         <p className="text-lg font-semibold">
-          {localize('com_ui_redirecting_to_provider', { 0: startupConfig.openidLabel })}
+          {localize('com_ui_redirecting_to_provider', { 0: redirectLabel })}
         </p>
         <div className="mt-4">
           <SocialButton
-            key="openid"
-            enabled={startupConfig.openidLoginEnabled}
+            key={shouldFeishuAutoRedirect ? 'feishu' : 'openid'}
+            enabled={true}
             serverDomain={startupConfig.serverDomain}
-            oauthPath="openid"
+            oauthPath={shouldFeishuAutoRedirect ? undefined : 'openid'}
+            href={redirectHref}
             Icon={() =>
-              startupConfig.openidImageUrl ? (
+              !shouldFeishuAutoRedirect && startupConfig.openidImageUrl ? (
                 <img src={startupConfig.openidImageUrl} alt="OpenID Logo" className="h-5 w-5" />
               ) : (
                 <OpenIDIcon />
               )
             }
-            label={startupConfig.openidLabel}
-            id="openid"
+            label={redirectLabel}
+            id={shouldFeishuAutoRedirect ? 'feishu' : 'openid'}
           />
         </div>
       </div>

@@ -92,6 +92,11 @@ afterEach(() => {
   delete process.env.OPENID_CLIENT_SECRET;
   delete process.env.OPENID_ISSUER;
   delete process.env.OPENID_SESSION_SECRET;
+  delete process.env.FEISHU_SSO_ENABLED;
+  delete process.env.FEISHU_SSO_GATEWAY_BASE_URL;
+  delete process.env.FEISHU_SSO_LOGIN_URL;
+  delete process.env.FEISHU_SSO_BUTTON_LABEL;
+  delete process.env.FEISHU_SSO_AUTO_REDIRECT;
   delete process.env.GITHUB_CLIENT_ID;
   delete process.env.GITHUB_CLIENT_SECRET;
   delete process.env.DISCORD_CLIENT_ID;
@@ -246,6 +251,22 @@ describe('GET /api/config', () => {
       expect(response.body.appTitle).toBe('Test App');
       expect(response.body).toHaveProperty('emailLoginEnabled');
       expect(response.body).toHaveProperty('serverDomain');
+    });
+
+    it('should advertise Feishu SSO login when gateway entry is configured', async () => {
+      mockGetAppConfig.mockResolvedValue(baseAppConfig);
+      process.env.FEISHU_SSO_ENABLED = 'true';
+      process.env.FEISHU_SSO_GATEWAY_BASE_URL = 'https://gateway.example.com';
+      process.env.FEISHU_SSO_LOGIN_URL = 'https://gateway.example.com/sso/login';
+      process.env.FEISHU_SSO_BUTTON_LABEL = 'Goer SSO';
+      process.env.FEISHU_SSO_AUTO_REDIRECT = 'true';
+      const app = createApp(null);
+
+      const response = await request(app).get('/api/config');
+
+      expect(response.body.feishuLoginEnabled).toBe(true);
+      expect(response.body.feishuLabel).toBe('Goer SSO');
+      expect(response.body.feishuAutoRedirect).toBe(true);
     });
 
     it('should omit CloudFront cookie refresh from unauthenticated response (#12688)', async () => {

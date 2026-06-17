@@ -6,6 +6,7 @@ import {
   configSchema,
   excludedKeys,
   getCustomEndpoints,
+  goerEndpointName,
   openAICompatibleEndpointName,
   isAgentProviderAllowed,
   isCustomEndpointName,
@@ -220,10 +221,21 @@ describe('isAgentProviderAllowed', () => {
   it('includes the built-in OpenAI-compatible endpoint as a custom endpoint', () => {
     expect(isCustomEndpointName(openAICompatibleEndpointName, [])).toBe(true);
     expect(isCustomEndpointName(openAICompatibleEndpointName, undefined)).toBe(true);
-    expect(getCustomEndpoints([])).toHaveLength(1);
+    expect(isCustomEndpointName(goerEndpointName, [])).toBe(true);
+    expect(getCustomEndpoints([]).map((endpoint) => endpoint.name)).toEqual([
+      openAICompatibleEndpointName,
+      goerEndpointName,
+    ]);
     expect(
       isAgentProviderAllowed({
         provider: openAICompatibleEndpointName,
+        allowedProviders: [EModelEndpoint.custom],
+        customEndpoints: undefined,
+      }),
+    ).toBe(true);
+    expect(
+      isAgentProviderAllowed({
+        provider: goerEndpointName,
         allowedProviders: [EModelEndpoint.custom],
         customEndpoints: undefined,
       }),

@@ -178,15 +178,14 @@ const SetKeyDialog = ({
       bedrockSecretAccessKey: '',
       bedrockSessionToken: '',
       bedrockBearerToken: '',
+      models: '',
       // TODO: allow endpoint definitions from user
       // name: '',
-      // TODO: add custom endpoint models defined by user
-      // models: '',
     },
   });
 
   const [userKey, setUserKey] = useState('');
-  const [expiresAtLabel, setExpiresAtLabel] = useState(EXPIRY.TWELVE_HOURS.label);
+  const [expiresAtLabel, setExpiresAtLabel] = useState(EXPIRY.NEVER.label);
   const { values: savedValues, getExpiry, saveUserKey } = useUserKey(endpoint, true);
   const { showToast } = useToastContext();
   const localize = useLocalize();
@@ -262,6 +261,9 @@ const SetKeyDialog = ({
           if (key === 'baseURL' && !(userProvideURL ?? false)) {
             return false;
           }
+          if (key === 'models') {
+            return false;
+          }
           return data[key] === '';
         });
 
@@ -325,9 +327,13 @@ const SetKeyDialog = ({
           bedrockSecretAccessKey,
           bedrockSessionToken,
           bedrockBearerToken,
+          models,
           ...azureOptions
         } = data;
-        const userProvidedData = { apiKey, baseURL };
+        const userProvidedData: { apiKey: string; baseURL: string; models?: string } = {
+          apiKey,
+          baseURL,
+        };
         if (isAzure) {
           userProvidedData.apiKey = JSON.stringify({
             azureOpenAIApiKey: azureOptions.azureOpenAIApiKey,
@@ -352,6 +358,8 @@ const SetKeyDialog = ({
               ...(sessionToken && { sessionToken }),
             });
           }
+        } else if (typeof models === 'string' && models.trim()) {
+          userProvidedData.models = models.trim();
         }
 
         await saveKey(JSON.stringify(userProvidedData));

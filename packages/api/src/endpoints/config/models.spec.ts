@@ -1,4 +1,9 @@
-import { AuthType, EModelEndpoint, openAICompatibleEndpointName } from 'librechat-data-provider';
+import {
+  AuthType,
+  EModelEndpoint,
+  goerEndpointName,
+  openAICompatibleEndpointName,
+} from 'librechat-data-provider';
 import type { ServerRequest } from '~/types';
 import { createLoadConfigModels } from './models';
 
@@ -108,7 +113,7 @@ describe('createLoadConfigModels – user-provided baseURL header guard', () => 
   });
 });
 
-describe('createLoadConfigModels – OpenAI-compatible self-service endpoint', () => {
+describe('createLoadConfigModels – OpenAI-compatible self-service endpoints', () => {
   const fetchModels = jest.fn().mockResolvedValue(['custom-model']);
   const validateEndpointURL = jest.fn().mockResolvedValue(undefined);
 
@@ -150,6 +155,37 @@ describe('createLoadConfigModels – OpenAI-compatible self-service endpoint', (
       }),
     );
     expect(result[openAICompatibleEndpointName]).toEqual(['custom-model']);
+    expect(result[goerEndpointName]).toEqual(['custom-model']);
+  });
+
+  it('uses the stored manual model list before remote fetching', async () => {
+    const loadConfigModels = createLoadConfigModels({
+      getAppConfig: jest.fn().mockResolvedValue({ endpoints: {} }),
+      getUserKeyValues: jest.fn().mockResolvedValue({
+        apiKey: 'sk-user-key',
+        baseURL: 'https://gateway.example.com/v1',
+        models: 'goer-chat, goer-reasoner\ngoer-coder',
+      }),
+      fetchModels,
+      validateEndpointURL,
+      includeOpenAICompatibleEndpoint: true,
+    });
+
+    const req = {
+      user: { id: 'user-1' },
+      config: undefined,
+    } as unknown as ServerRequest;
+
+    const result = await loadConfigModels(req);
+
+    expect(fetchModels).not.toHaveBeenCalled();
+    expect(validateEndpointURL).not.toHaveBeenCalled();
+    expect(result[openAICompatibleEndpointName]).toEqual([
+      'goer-chat',
+      'goer-reasoner',
+      'goer-coder',
+    ]);
+    expect(result[goerEndpointName]).toEqual(['goer-chat', 'goer-reasoner', 'goer-coder']);
   });
 });
 

@@ -6,4 +6,5 @@ export * from './agent';
 export * from './password';
 export * from './invite';
 export * from './codeapi';
+export * from './feishu';
 export * from './openidRoleSync';
