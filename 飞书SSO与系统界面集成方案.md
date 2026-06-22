@@ -108,12 +108,12 @@ sequenceDiagram
 ```env
 FEISHU_SSO_ENABLED=true
 FEISHU_SSO_GATEWAY_BASE_URL=http://gateway.gitp.goeroptics.com
-FEISHU_SSO_LOGIN_URL=https://gateway.gitp.goeroptics.com/your-login-entry
+FEISHU_SSO_LOGIN_URL=http://gateway.gitp.goeroptics.com/auth/lark/goeroptics/ssoToken
 FEISHU_SSO_CALLBACK_URL=https://agentweb.example.com/auth/feishu/callback
 FEISHU_SSO_AUTH_HEADER_PREFIX=Goertek
 FEISHU_SSO_BUTTON_LABEL=飞书 SSO 登录
 FEISHU_SSO_AUTO_REDIRECT=false
-FEISHU_SSO_SUCCESS_REDIRECT=/
+FEISHU_SSO_SUCCESS_REDIRECT=/c/new
 ```
 
 说明：
@@ -121,6 +121,8 @@ FEISHU_SSO_SUCCESS_REDIRECT=/
 - `FEISHU_SSO_GATEWAY_BASE_URL` 用于后端调用 `getLoginUser` / `checkLogin`。
 - `FEISHU_SSO_LOGIN_URL` 用于登录页按钮跳转到企业 SSO 网关。
 - `FEISHU_SSO_CALLBACK_URL` 必须是网关可回调、浏览器可访问的 AgentWeb 地址。
+- 飞书开放平台中 `FEISHU_SSO_APP_ID` 对应应用的重定向 URL 不是 AgentWeb 地址，而是企业网关地址：`http://gateway.gitp.goeroptics.com/auth/lark/goeroptics/ssoToken`。
+- 企业 SSO 网关中还需要把该 `appId` 映射到 AgentWeb 回调：`http://lcctest.gitp.goeroptics.com/auth/feishu/callback`。
 - `FEISHU_SSO_AUTO_REDIRECT=true` 适合只允许企业 SSO 登录的部署；如果还保留邮箱/其他登录方式，建议保持 `false`。
 
 ## 安全边界

@@ -11,6 +11,6 @@ router.use(logHeaders);
 router.use(loginLimiter);
 
 router.get('/', feishuSsoEntryController);
-router.get('/callback', feishuSsoCallbackController);
+router.route('/callback').get(feishuSsoCallbackController).post(feishuSsoCallbackController);
 
 module.exports = router;

@@ -1,7 +1,7 @@
 # anatomy.md
 
-> Auto-maintained by OpenWolf. Last scanned: 2026-06-17T02:38:52.884Z
-> Files: 542 tracked | Anatomy hits: 0 | Misses: 0
+> Auto-maintained by OpenWolf. Last scanned: 2026-06-18T09:00:11.424Z
+> Files: 545 tracked | Anatomy hits: 0 | Misses: 0
 
 ## ./
 
@@ -760,3 +760,12 @@
 
 - `MCP.spec.js` — Declares mockRegistry (~1822 tok)
 - `ToolService.spec.js` — mockGetEndpointsConfig: createMockReq, createEndpointsConfig (~18120 tok)
+
+## docs/
+
+- `飞书集成登录.md` — 飞书集成登录流程、SSO token 地址、checkLogin/getLoginUser 接口示例 (~528 tok)
+
+## packages/api/src/auth/
+
+- `feishu.spec.ts` — API routes: GET (7 endpoints) (~7178 tok)
+- `feishu.ts` — Exports FEISHU_PROVIDER, FEISHU_STATE_COOKIE, FEISHU_REDIRECT_COOKIE, FEISHU_DEFAULT_SUCCESS_REDIREC (~7578 tok)

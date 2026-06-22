@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import type { AppConfig, IUser } from '@librechat/data-schemas';
 import {
+  FEISHU_DEFAULT_LOGIN_PATH,
   FEISHU_DEFAULT_SUCCESS_REDIRECT,
   FEISHU_REDIRECT_COOKIE,
   buildFeishuGatewayLoginUrl,
@@ -69,6 +70,7 @@ describe('Feishu SSO helpers', () => {
     expect(result).toEqual({
       feishuId: 'plat-1',
       name: 'Alice Zhang',
+      userCode: 'azhang',
       username: 'azhang',
       userNo: '0088',
       gender: '2',
@@ -108,7 +110,7 @@ describe('Feishu SSO helpers', () => {
     expect(url.searchParams.get('state')).toBe('state-1');
   });
 
-  it('reads enablement from env and requires login URL for login entry', () => {
+  it('derives the default gateway login URL from the gateway base URL', () => {
     const config = getFeishuSsoConfig({
       FEISHU_SSO_ENABLED: 'true',
       FEISHU_SSO_GATEWAY_BASE_URL: 'https://gateway.example.com',
@@ -116,7 +118,27 @@ describe('Feishu SSO helpers', () => {
     });
 
     expect(config.successRedirect).toBe(FEISHU_DEFAULT_SUCCESS_REDIRECT);
-    expect(isFeishuSsoLoginEnabled(config)).toBe(false);
+    expect(config.loginUrl).toBe(`https://gateway.example.com${FEISHU_DEFAULT_LOGIN_PATH}`);
+    expect(isFeishuSsoLoginEnabled(config)).toBe(true);
+  });
+
+  it('replaces an accidental gateway root login URL with the SSO token path', () => {
+    const config = getFeishuSsoConfig({
+      FEISHU_SSO_ENABLED: 'true',
+      FEISHU_SSO_GATEWAY_BASE_URL: 'http://gateway.gitp.goeroptics.com',
+      FEISHU_SSO_LOGIN_URL: 'http://gateway.gitp.goeroptics.com/',
+      FEISHU_SSO_APP_ID: 'cli_aaa6417370f85ccd',
+    });
+    const url = new URL(buildFeishuGatewayLoginUrl({ config, state: 'state-1' }));
+
+    expect(url.origin + url.pathname).toBe(
+      `http://gateway.gitp.goeroptics.com${FEISHU_DEFAULT_LOGIN_PATH}`,
+    );
+    expect(url.searchParams.get('redirect_uri')).toBe(
+      'http://localhost:3080/auth/feishu/callback',
+    );
+    expect(url.searchParams.get('appId')).toBe('cli_aaa6417370f85ccd');
+    expect(url.searchParams.get('state')).toBe('state-1');
   });
 
   it('fetches gateway user info with the configured Authorization prefix', async () => {
@@ -136,6 +158,25 @@ describe('Feishu SSO helpers', () => {
         headers: expect.objectContaining({ Authorization: 'Goertek token-1' }),
       }),
     );
+  });
+
+  it('unwraps gateway user info from a response data envelope', async () => {
+    const fetchFn = jest.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          code: 200,
+          data: { userCode: 'U1', userNo: '1125586', emaila: 'u1@example.com' },
+        }),
+        {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        },
+      ),
+    );
+
+    const result = await getGatewayUserInfo('token-1', baseConfig, fetchFn);
+
+    expect(result).toEqual({ userCode: 'U1', userNo: '1125586', emaila: 'u1@example.com' });
   });
 
   it('returns null when gateway user lookup fails', async () => {
@@ -162,7 +203,7 @@ describe('Feishu SSO helpers', () => {
 });
 
 describe('findOrCreateFeishuUser', () => {
-  it('updates an existing user found by username', async () => {
+  it('updates an existing user found by userCode', async () => {
     const existing = user({ _id: new Types.ObjectId(), username: 'azhang' });
     const updated = { ...existing, provider: 'feishu', emailVerified: true } as IUser;
     const deps = {
@@ -188,9 +229,54 @@ describe('findOrCreateFeishuUser', () => {
         provider: 'feishu',
         feishuId: 'plat-1',
         idOnTheSource: 'plat-1',
+        userCode: 'azhang',
         username: 'azhang',
         email: 'alice@example.com',
         emailVerified: true,
+      }),
+    );
+    expect(deps.createUser).not.toHaveBeenCalled();
+  });
+
+  it('updates an existing user found by userNo when userCode or email changed', async () => {
+    const existing = user({
+      _id: new Types.ObjectId(),
+      username: 'old-code',
+      userCode: 'old-code',
+      userNo: '1125586',
+      email: 'old@example.com',
+    });
+    const updated = { ...existing, username: 'new-code', email: 'new@example.com' } as IUser;
+    const deps = {
+      findUser: jest
+        .fn()
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(existing)
+        .mockResolvedValueOnce(null),
+      createUser: jest.fn(),
+      updateUser: jest.fn().mockResolvedValue(updated),
+      getUserById: jest.fn(),
+      getAppConfig: jest.fn().mockResolvedValue({} as AppConfig),
+    };
+
+    const result = await findOrCreateFeishuUser(deps, {
+      id: 'plat-1',
+      name: 'Alice Zhang',
+      userCode: 'NEW-CODE',
+      userNo: '1125586',
+      emaila: 'new@example.com',
+      enabled: 1,
+    });
+
+    expect(result).toBe(updated);
+    expect(deps.updateUser).toHaveBeenCalledWith(
+      existing._id.toString(),
+      expect.objectContaining({
+        userCode: 'new-code',
+        userNo: '1125586',
+        username: 'new-code',
+        email: 'new@example.com',
       }),
     );
     expect(deps.createUser).not.toHaveBeenCalled();
@@ -211,6 +297,7 @@ describe('findOrCreateFeishuUser', () => {
       id: 'plat-1',
       name: 'Alice Zhang',
       userCode: 'azhang',
+      userNo: '1125586',
       emaila: 'alice@example.com',
       enabled: 1,
     });
@@ -221,6 +308,8 @@ describe('findOrCreateFeishuUser', () => {
         provider: 'feishu',
         role: 'USER',
         emailVerified: true,
+        userCode: 'azhang',
+        userNo: '1125586',
       }),
       expect.objectContaining({ enabled: false }),
       true,
@@ -230,7 +319,7 @@ describe('findOrCreateFeishuUser', () => {
 });
 
 describe('Feishu SSO callback controller', () => {
-  it('returns 400 when callback has neither bpmToken nor code', async () => {
+  it('returns 400 when callback has no supported gateway token', async () => {
     process.env.FEISHU_SSO_ENABLED = 'true';
     process.env.FEISHU_SSO_GATEWAY_BASE_URL = 'https://gateway.example.com/base';
     const fetchFn = jest.fn();
@@ -259,10 +348,146 @@ describe('Feishu SSO callback controller', () => {
 
     expect(res.status).toHaveBeenCalledWith(400);
     expect(res.json).toHaveBeenCalledWith({
-      message: 'Missing authentication parameter: bpmToken or code',
+      message: 'Missing authentication parameter: bpmToken, ssoToken, gitpToken, or code',
     });
     expect(fetchFn).not.toHaveBeenCalled();
     expect(deps.setAuthTokens).not.toHaveBeenCalled();
+  });
+
+  it('accepts ssoToken callbacks from the SSO gateway', async () => {
+    process.env.FEISHU_SSO_ENABLED = 'true';
+    process.env.FEISHU_SSO_GATEWAY_BASE_URL = 'https://gateway.example.com/base';
+
+    const createdId = new Types.ObjectId();
+    const created = user({ _id: createdId, username: 'azhang', provider: 'feishu' });
+    const fetchFn = jest.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          id: 'plat-1',
+          name: 'Alice Zhang',
+          userCode: 'azhang',
+          emaila: 'alice@example.com',
+          enabled: 1,
+        }),
+        { status: 200 },
+      ),
+    );
+    global.fetch = fetchFn as unknown as typeof fetch;
+
+    const logger = {
+      info: jest.fn(),
+      warn: jest.fn(),
+      error: jest.fn(),
+    };
+    const deps = {
+      findUser: jest.fn().mockResolvedValue(null),
+      createUser: jest.fn().mockResolvedValue({ _id: createdId }),
+      updateUser: jest.fn(),
+      getUserById: jest.fn().mockResolvedValue(created),
+      getAppConfig: jest.fn().mockResolvedValue({} as AppConfig),
+      setAuthTokens: jest.fn().mockResolvedValue('jwt'),
+      logger,
+    };
+    const req = {
+      method: 'GET',
+      path: '/auth/feishu/callback',
+      params: { tenant: 'goer' },
+      query: { ssoToken: 'sso-token-1' },
+      body: { gitpToken: 'body-token-1', nested: { message: 'ok' } },
+      headers: {},
+      cookies: {},
+    } as unknown as ExpressRequest;
+    const res = createResponse();
+
+    await createFeishuSsoCallbackController(deps)(
+      req,
+      res as unknown as ExpressResponse,
+      jest.fn() as ExpressNext,
+    );
+
+    expect(fetchFn).toHaveBeenCalledWith(
+      'https://gateway.example.com/base/system/userApi/getLoginUser',
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Goertek sso-token-1' }),
+      }),
+    );
+    expect(logger.info).toHaveBeenCalledWith(
+      '[Feishu SSO] Callback request payload (RAW)',
+      expect.objectContaining({
+        method: 'GET',
+        path: '/auth/feishu/callback',
+        params: { tenant: 'goer' },
+        query: { ssoToken: 'sso-token-1' },
+        body: { gitpToken: 'body-token-1', nested: { message: 'ok' } },
+      }),
+    );
+    expect(res.redirect).toHaveBeenCalledWith(303, FEISHU_DEFAULT_SUCCESS_REDIRECT);
+  });
+
+  it('accepts gitpToken and redirect from POST callback body', async () => {
+    process.env.FEISHU_SSO_ENABLED = 'true';
+    process.env.FEISHU_SSO_GATEWAY_BASE_URL = 'https://gateway.example.com/base';
+
+    const createdId = new Types.ObjectId();
+    const created = user({ _id: createdId, username: 'azhang', provider: 'feishu' });
+    const fetchFn = jest.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          data: {
+            id: 'plat-1',
+            name: 'Alice Zhang',
+            userCode: 'azhang',
+            userNo: '1125586',
+            emaila: 'alice@example.com',
+            enabled: 1,
+          },
+        }),
+        { status: 200 },
+      ),
+    );
+    global.fetch = fetchFn as unknown as typeof fetch;
+
+    const deps = {
+      findUser: jest.fn().mockResolvedValue(null),
+      createUser: jest.fn().mockResolvedValue({ _id: createdId }),
+      updateUser: jest.fn(),
+      getUserById: jest.fn().mockResolvedValue(created),
+      getAppConfig: jest.fn().mockResolvedValue({} as AppConfig),
+      setAuthTokens: jest.fn().mockResolvedValue('jwt'),
+    };
+    const req = {
+      method: 'POST',
+      path: '/auth/feishu/callback',
+      params: {},
+      query: {},
+      body: { gitpToken: 'body-token-1', redirect: '/c/new?skillId=abc' },
+      headers: {},
+      cookies: {},
+    } as unknown as ExpressRequest;
+    const res = createResponse();
+
+    await createFeishuSsoCallbackController(deps)(
+      req,
+      res as unknown as ExpressResponse,
+      jest.fn() as ExpressNext,
+    );
+
+    expect(fetchFn).toHaveBeenCalledWith(
+      'https://gateway.example.com/base/system/userApi/getLoginUser',
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Goertek body-token-1' }),
+      }),
+    );
+    expect(deps.createUser).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userCode: 'azhang',
+        userNo: '1125586',
+      }),
+      expect.objectContaining({ enabled: false }),
+      true,
+      true,
+    );
+    expect(res.redirect).toHaveBeenCalledWith(303, '/c/new?skillId=abc');
   });
 
   it('stores safe entry redirects so callback can recover them if the gateway drops redirect', () => {
@@ -378,6 +603,49 @@ describe('Feishu SSO callback controller', () => {
 
     expect(res.clearCookie).toHaveBeenCalledWith(FEISHU_REDIRECT_COOKIE);
     expect(res.redirect).toHaveBeenCalledWith(303, '/c/new?skillId=abc');
+  });
+
+  it('redirects to the default chat page when callback has no redirect target', async () => {
+    process.env.FEISHU_SSO_ENABLED = 'true';
+    process.env.FEISHU_SSO_GATEWAY_BASE_URL = 'https://gateway.example.com/base';
+
+    const createdId = new Types.ObjectId();
+    const created = user({ _id: createdId, username: 'azhang', provider: 'feishu' });
+    global.fetch = jest.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          id: 'plat-1',
+          name: 'Alice Zhang',
+          userCode: 'azhang',
+          emaila: 'alice@example.com',
+          enabled: 1,
+        }),
+        { status: 200 },
+      ),
+    ) as unknown as typeof fetch;
+
+    const deps = {
+      findUser: jest.fn().mockResolvedValue(null),
+      createUser: jest.fn().mockResolvedValue({ _id: createdId }),
+      updateUser: jest.fn(),
+      getUserById: jest.fn().mockResolvedValue(created),
+      getAppConfig: jest.fn().mockResolvedValue({} as AppConfig),
+      setAuthTokens: jest.fn().mockResolvedValue('jwt'),
+    };
+    const req = {
+      query: { bpmToken: 'token-1' },
+      headers: {},
+      cookies: {},
+    } as unknown as ExpressRequest;
+    const res = createResponse();
+
+    await createFeishuSsoCallbackController(deps)(
+      req,
+      res as unknown as ExpressResponse,
+      jest.fn() as ExpressNext,
+    );
+
+    expect(res.redirect).toHaveBeenCalledWith(303, FEISHU_DEFAULT_SUCCESS_REDIRECT);
   });
 
   it('ignores unsafe stored redirects and uses the configured success redirect', async () => {

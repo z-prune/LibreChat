@@ -1,4 +1,252 @@
 {
   "version": 1,
-  "bugs": []
+  "bugs": [
+    {
+      "id": "bug-001",
+      "timestamp": "2026-06-17T13:58:56+08:00",
+      "error_message": "LibreChat startup: not authorized on lcctest to execute find on roles collection",
+      "file": "deployment MONGO_URI / MongoDB user roles",
+      "root_cause": "MongoDB authentication succeeded against admin, but lccuser lacks required privileges on the lcctest application database.",
+      "fix": "Grant lccuser readWrite/dbOwner privileges on lcctest or use an app user created in lcctest with authSource=lcctest.",
+      "tags": [
+        "mongodb",
+        "authorization",
+        "MONGO_URI",
+        "lcctest",
+        "LibreChat"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-06-17T13:58:56+08:00"
+    },
+    {
+      "id": "bug-002",
+      "timestamp": "2026-06-17T15:02:27+08:00",
+      "error_message": "Server deployment /login does not show Feishu SSO login button",
+      "file": "deployment runtime env / custom Docker image",
+      "root_cause": "Likely server runtime did not expose feishuLoginEnabled=true via /api/config because FEISHU_SSO_* env vars were missing/empty or the deployed image was not built from the custom Feishu SSO checkout.",
+      "fix": "Verify /api/config, ensure FEISHU_SSO_ENABLED=true plus FEISHU_SSO_GATEWAY_BASE_URL and FEISHU_SSO_LOGIN_URL are present in the running container, and redeploy a custom image that includes the Feishu backend and frontend changes.",
+      "tags": [
+        "feishu-sso",
+        "login",
+        "deployment",
+        "api-config",
+        "docker"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-06-17T15:02:27+08:00"
+    },
+    {
+      "id": "bug-003",
+      "timestamp": "2026-06-17T15:15:08+08:00",
+      "error_message": "Feishu callback should automatically redirect to the chat page after successful processing",
+      "file": "packages/api/src/auth/feishu.ts",
+      "root_cause": "The Feishu SSO success fallback was `/`, and the example/local env also configured `FEISHU_SSO_SUCCESS_REDIRECT=/`, so successful callbacks could land at the app root instead of the explicit chat route.",
+      "fix": "Changed the default success redirect and Feishu SSO example/local configuration to `/c/new`, and added callback coverage for the no-redirect-target path.",
+      "tags": [
+        "feishu-sso",
+        "callback",
+        "redirect",
+        "chat-page"
+      ],
+      "related_bugs": [
+        "bug-002"
+      ],
+      "occurrences": 1,
+      "last_seen": "2026-06-17T15:15:08+08:00"
+    },
+    {
+      "id": "bug-004",
+      "timestamp": "2026-06-17T17:36:14+08:00",
+      "error_message": "Deployment logs show @keyv/redis client error: read ECONNRESET after readiness checks; user reports previous image version was normal.",
+      "file": "Kubernetes ConfigMap Redis env / packages/api/src/cache/redisClients.ts",
+      "root_cause": "The visible failure path is Redis connectivity/topology, not Feishu SSO: USE_REDIS and USE_REDIS_CLUSTER create ioredis/@keyv Redis cluster clients from the comma-separated REDIS_URI, and ECONNRESET indicates the configured Redis endpoints are resetting the client connection or are not a compatible reachable Redis Cluster data endpoint.",
+      "fix": "Verify Redis topology from the pod, remove REDIS_USERNAME when no ACL username is used, use USE_REDIS_CLUSTER=true only for real Redis Cluster endpoints, otherwise use a stable single master/proxy endpoint with USE_REDIS_CLUSTER=false, then restart/recreate the API pod; keep Feishu success redirect at /c/new.",
+      "tags": [
+        "redis",
+        "nginx-503",
+        "kubernetes",
+        "feishu-sso",
+        "ECONNRESET"
+      ],
+      "related_bugs": [
+        "bug-002",
+        "bug-003"
+      ],
+      "occurrences": 2,
+      "last_seen": "2026-06-17T18:53:10+08:00"
+    },
+    {
+      "id": "bug-005",
+      "timestamp": "2026-06-17T18:04:05+08:00",
+      "error_message": "Clicking Feishu SSO redirects to gateway root http://gateway.gitp.goeroptics.com/?redirect_uri=... and returns {\"code\":401,\"msg\":\"登录会话超时或未登录\",\"data\":\"null\"}",
+      "file": "packages/api/src/auth/feishu.ts",
+      "root_cause": "FEISHU_SSO_LOGIN_URL was allowed to point at the SSO gateway root; the gateway root is not the login entry and returns an unauthenticated-session error instead of starting the Lark SSO token flow.",
+      "fix": "Derive or replace root login URLs with /auth/lark/goeroptics/ssoToken, update example/docs, and add regression coverage for the root URL case.",
+      "tags": [
+        "feishu-sso",
+        "login-url",
+        "gateway",
+        "401",
+        "redirect_uri"
+      ],
+      "related_bugs": [
+        "bug-002",
+        "bug-003"
+      ],
+      "occurrences": 1,
+      "last_seen": "2026-06-17T18:04:05+08:00"
+    },
+    {
+      "id": "bug-006",
+      "timestamp": "2026-06-17T19:04:44+08:00",
+      "error_message": "Feishu SSO redirects to accounts.feishu.cn with redirect_uri=http://gateway.gitp.goeroptics.com/auth/lark/goeroptics/ssoToken and Feishu returns error 20029 重定向 URL 有误",
+      "file": "deployment Feishu Open Platform app config / packages/api/src/auth/feishu.ts",
+      "root_cause": "CONFIRMED: custom enterprise gateway SSO (not Feishu Open Platform OAuth). 20029 occurs AFTER LibreChat 302s to the gateway ssoToken endpoint, so it is gateway/appId config, not LibreChat code. The new LibreChat appId cli_aaa6417370f85ccd had no ssoToken redirect address registered in its 安全权限 whitelist; working app cli_aa843f75bb235cef did. 安全权限 is per-appId.",
+      "fix": "Register http://gateway.gitp.goeroptics.com/auth/lark/goeroptics/ssoToken?appId=cli_aaa6417370f85ccd (and mobile https variant if needed) into appId cli_aaa6417370f85ccd 安全权限 whitelist, and ensure contact:user.employee_id:readonly permission. Mirror the working app cli_aa843f75bb235cef config. No LibreChat code/ConfigMap change.",
+      "tags": [
+        "feishu-sso",
+        "redirect-uri",
+        "20029",
+        "gateway",
+        "ssoToken",
+        "appId",
+        "security-whitelist"
+      ],
+      "related_bugs": [
+        "bug-002",
+        "bug-005"
+      ],
+      "occurrences": 2,
+      "last_seen": "2026-06-18T10:25:00+08:00"
+    },
+    {
+      "id": "bug-007",
+      "timestamp": "2026-06-18T08:28:31+08:00",
+      "error_message": "Need console diagnostics for /auth/feishu/callback request params and body during Feishu SSO debugging.",
+      "file": "packages/api/src/auth/feishu.ts",
+      "root_cause": "Callback request payload was not logged, making it hard to confirm the gateway callback parameter names and body content from container logs.",
+      "fix": "Log sanitized method, path, params, query, and body at callback entry; token-like fields are redacted while preserving presence and length.",
+      "tags": [
+        "feishu-sso",
+        "callback",
+        "logging",
+        "diagnostics"
+      ],
+      "related_bugs": [
+        "bug-005",
+        "bug-006"
+      ],
+      "occurrences": 1,
+      "last_seen": "2026-06-18T08:28:31+08:00"
+    },
+    {
+      "id": "bug-008",
+      "timestamp": "2026-06-18T08:51:26+08:00",
+      "error_message": "Feishu SSO redirects to the gateway but callback/user provisioning must fetch getLoginUser and create or update users by unique userCode/userNo.",
+      "file": "packages/api/src/auth/feishu.ts; api/server/routes/feishu.js; packages/data-schemas/src/schema/user.ts",
+      "root_cause": "The callback handler only read gateway tokens and redirect targets from query parameters and the route only registered GET /callback; it also did not persist userCode explicitly or prioritize userCode/userNo as the authoritative unique identifiers before email fallback.",
+      "fix": "Register GET and POST callback handlers, read bpmToken/ssoToken/gitpToken/code and redirect from query or body, unwrap getLoginUser data envelopes, persist userCode, match/update users by userCode/username and userNo before email, and add userCode/userNo schema uniqueness plus regression tests.",
+      "tags": [
+        "feishu-sso",
+        "callback",
+        "gitpToken",
+        "getLoginUser",
+        "userCode",
+        "userNo",
+        "upsert"
+      ],
+      "related_bugs": [
+        "bug-005",
+        "bug-006",
+        "bug-007"
+      ],
+      "occurrences": 1,
+      "last_seen": "2026-06-18T08:51:26+08:00"
+    },
+    {
+      "id": "bug-009",
+      "timestamp": "2026-06-18T09:24:00+08:00",
+      "error_message": "Deployed /auth/feishu/callback?gitpToken=debug-token returned old message {\"message\":\"Missing authentication parameter: bpmToken or code\"} and did not print callback payload logs.",
+      "file": "packages/api/dist/index.cjs / deployed image",
+      "root_cause": "The running service was using an older @librechat/api build artifact that only accepted bpmToken/code and did not include the callback payload logger or gitpToken/ssoToken support.",
+      "fix": "Rebuild packages/api so dist/index.cjs contains the updated callback handler, then rebuild/push/redeploy the Docker image and verify the pod image digest instead of relying on a stale latest tag.",
+      "tags": [
+        "feishu-sso",
+        "dist",
+        "docker",
+        "deployment",
+        "stale-image",
+        "gitpToken"
+      ],
+      "related_bugs": [
+        "bug-007",
+        "bug-008"
+      ],
+      "occurrences": 1,
+      "last_seen": "2026-06-18T09:24:00+08:00"
+    },
+    {
+      "id": "bug-010",
+      "timestamp": "2026-06-18T10:35:00+08:00",
+      "error_message": "After gateway authorization, browser lands at http://web.gitp.goeroptics.com/login?redirect=/index?error=飞书SSO登录异常 instead of LibreChat chat page; no Callback payload log during real flow.",
+      "file": "enterprise gateway appId business-home config (cli_aaa6417370f85ccd); NOT LibreChat code",
+      "root_cause": "The gateway delivers the authenticated user (with gitpToken) to the per-appId registered business-home URL, not to LibreChat's redirect_uri. For new appId cli_aaa6417370f85ccd the registered home is the default portal web.gitp.goeroptics.com, so the gateway never calls lcctest /auth/feishu/callback and the portal shows 飞书SSO登录异常. Verified via direct curl: /auth/feishu/callback works (Callback payload + received logs print, image is fresh), and 'Gateway user lookup failed' for fake token debugtest is expected getLoginUser rejection.",
+      "fix": "Set the gateway's business-home/callback URL for appId cli_aaa6417370f85ccd to http://lcctest.gitp.goeroptics.com/auth/feishu/callback, mirroring working app cli_aa843f75bb235cef. No LibreChat code/ConfigMap change. Real-flow success shows Callback payload -> Callback received -> Login succeeded, then redirect to /c/new.",
+      "tags": [
+        "feishu-sso",
+        "callback",
+        "gateway",
+        "business-home",
+        "redirect",
+        "web.gitp",
+        "appId"
+      ],
+      "related_bugs": [
+        "bug-006",
+        "bug-008"
+      ],
+      "occurrences": 1,
+      "last_seen": "2026-06-18T10:35:00+08:00"
+    },
+    {
+      "id": "bug-011",
+      "timestamp": "2026-06-18T08:59:27.393Z",
+      "error_message": "Significant refactor of ",
+      "file": "packages/api/src/auth/feishu.ts",
+      "root_cause": "15 lines replaced/restructured",
+      "fix": "Rewrote 19→4 lines (15 removed)",
+      "tags": [
+        "auto-detected",
+        "refactor",
+        "ts"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-06-18T08:59:27.393Z"
+    },
+    {
+      "id": "bug-012",
+      "timestamp": "2026-06-18T16:55:00+08:00",
+      "error_message": "Developer only sees '[Feishu SSO] Redirecting to gateway login' logs, never the callback payload, and wants unredacted raw callback params (token/code values shown as [REDACTED]).",
+      "file": "packages/api/src/auth/feishu.ts; packages/api/src/auth/feishu.spec.ts",
+      "root_cause": "logFeishuCallbackRequest sanitized/redacted token-like fields, so developers could not read raw gateway parameter values. Separately, the absence of any 'Callback request payload' log line during the real flow confirms the gateway is not calling /auth/feishu/callback for the active appId (same root cause as bug-010: per-appId business-home URL not pointing at LibreChat callback).",
+      "fix": "Replaced sanitizeFeishuLogPayload-based logging with raw output: '[Feishu SSO] Callback request payload (RAW)' now logs method, path, originalUrl, ip, params, query, body, cookies, and headers verbatim. Removed dead sanitize/redact/truncate helpers, FEISHU_LOG_* constants, and FeishuLogValue/FeishuLogObject types. Updated spec to assert raw values. Rebuilt @librechat/api dist.",
+      "tags": [
+        "feishu-sso",
+        "callback",
+        "logging",
+        "unredact",
+        "diagnostics",
+        "raw"
+      ],
+      "related_bugs": [
+        "bug-007",
+        "bug-010"
+      ],
+      "occurrences": 1,
+      "last_seen": "2026-06-18T16:55:00+08:00"
+    }
+  ]
 }

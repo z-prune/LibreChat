@@ -23,12 +23,12 @@ GET /auth/feishu/callback
 
 | Query 参数 | 必填 | 说明 |
 |------------|------|------|
-| `bpmToken` | 二选一 | **网关模式**（推荐/新）。网关回调时携带的 SSO token |
+| `bpmToken` / `ssoToken` / `gitpToken` | 多选一 | **网关模式**（推荐/新）。网关回调时携带的 SSO token；不同网关入口命名可能不同 |
 | `userName` | 否 | 网关附带的用户名，仅作日志/审计，不参与认证判定 |
 | `code` | 二选一 | **旧飞书直连模式**（兼容保留）。飞书 OAuth authorization code |
 | `redirect` | 否 | 预留的回跳地址参数 |
 
-判定规则：`bpmToken` 优先；否则走 `code`；两者都没有 → `400 缺少认证参数（bpmToken 或 code）`。
+判定规则：`bpmToken` 优先，其次 `ssoToken`、`gitpToken`，最后兼容 `code`；都没有 → `400 缺少认证参数`。
 
 ### 返回
 
@@ -166,6 +166,8 @@ JWT payload 含 `type` 字段区分用途：`session`（Cookie，24h）/ `api`�
 照此清单即可在其他系统复刻：
 
 - [ ] 配置网关基址、移动端地址、`appId`、认证头前缀
+- [ ] 飞书开放平台内该 `appId` 的重定向 URL 必须配置为网关回调地址：`http://gateway.gitp.goeroptics.com/auth/lark/goeroptics/ssoToken`
+- [ ] 企业 SSO 网关内该 `appId` 必须映射到本系统回调地址：`/auth/feishu/callback`
 - [ ] 实现 `getLoginUser` 调用（先 HTTP 后取 DB 连接）
 - [ ] 实现 `enabled==0 → 403` 禁用拦截
 - [ ] 实现用户四级匹配 + 创建（含并发 IntegrityError 兜底）

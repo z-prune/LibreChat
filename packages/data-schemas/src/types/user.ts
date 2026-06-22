@@ -29,6 +29,7 @@ export interface IUser extends Document {
   discordId?: string;
   appleId?: string;
   feishuId?: string;
+  userCode?: string;
   userNo?: string;
   telephone?: string;
   gender?: '1' | '2';

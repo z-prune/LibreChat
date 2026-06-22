@@ -10,7 +10,8 @@ import { isEnabled } from '~/utils';
 export const FEISHU_PROVIDER = 'feishu';
 export const FEISHU_STATE_COOKIE = 'feishu_sso_state';
 export const FEISHU_REDIRECT_COOKIE = 'feishu_sso_redirect';
-export const FEISHU_DEFAULT_SUCCESS_REDIRECT = '/';
+export const FEISHU_DEFAULT_SUCCESS_REDIRECT = '/c/new';
+export const FEISHU_DEFAULT_LOGIN_PATH = '/auth/lark/goeroptics/ssoToken';
 export const FEISHU_DEFAULT_HEADER_PREFIX = 'Goertek';
 export const FEISHU_DEFAULT_BUTTON_LABEL = '飞书 SSO 登录';
 export const FEISHU_DEFAULT_TIMEOUT_MS = 10_000;
@@ -20,6 +21,12 @@ const FEISHU_CHECK_LOGIN_PATH = '/system/userApi/checkLogin';
 const LOGIN_OR_AUTH_PATH_RE = /(?:^|\/)(?:login|auth)(?:\/|$)/;
 
 type FeishuField = string | number | boolean | null | undefined;
+type FeishuCallbackTokens = {
+  bpmToken?: string;
+  ssoToken?: string;
+  gitpToken?: string;
+  legacyCode?: string;
+};
 
 export interface FeishuGatewayUserInfo {
   id?: FeishuField;
@@ -28,6 +35,7 @@ export interface FeishuGatewayUserInfo {
   userNo?: FeishuField;
   gender?: FeishuField;
   emaila?: FeishuField;
+  email?: FeishuField;
   telephone?: FeishuField;
   enabled?: FeishuField;
 }
@@ -35,6 +43,7 @@ export interface FeishuGatewayUserInfo {
 export interface NormalizedFeishuUser {
   feishuId?: string;
   name?: string;
+  userCode?: string;
   username: string;
   userNo?: string;
   gender?: '1' | '2';
@@ -97,10 +106,15 @@ export interface FeishuLogger {
 
 export function getFeishuSsoConfig(env: NodeJS.ProcessEnv = process.env): FeishuSsoConfig {
   const timeout = Number(env.FEISHU_SSO_TIMEOUT_MS);
+  const gatewayBaseUrl = trimToUndefined(env.FEISHU_SSO_GATEWAY_BASE_URL);
+  const loginUrl = normalizeFeishuLoginUrl(
+    trimToUndefined(env.FEISHU_SSO_LOGIN_URL),
+    gatewayBaseUrl,
+  );
   return {
     enabled: isEnabled(env.FEISHU_SSO_ENABLED),
-    gatewayBaseUrl: trimToUndefined(env.FEISHU_SSO_GATEWAY_BASE_URL),
-    loginUrl: trimToUndefined(env.FEISHU_SSO_LOGIN_URL),
+    gatewayBaseUrl,
+    loginUrl,
     callbackUrl: trimToUndefined(env.FEISHU_SSO_CALLBACK_URL),
     successRedirect:
       normalizeRedirectTarget(env.FEISHU_SSO_SUCCESS_REDIRECT) ?? FEISHU_DEFAULT_SUCCESS_REDIRECT,
@@ -112,6 +126,36 @@ export function getFeishuSsoConfig(env: NodeJS.ProcessEnv = process.env): Feishu
     requireState: isEnabled(env.FEISHU_SSO_REQUIRE_STATE),
     timeoutMs: Number.isFinite(timeout) && timeout > 0 ? timeout : FEISHU_DEFAULT_TIMEOUT_MS,
   };
+}
+
+function normalizeFeishuLoginUrl(
+  loginUrl?: string,
+  gatewayBaseUrl?: string,
+): string | undefined {
+  if (!gatewayBaseUrl) {
+    return loginUrl;
+  }
+  if (!loginUrl || pointsToGatewayRoot(loginUrl, gatewayBaseUrl)) {
+    return buildGatewayUrl(gatewayBaseUrl, FEISHU_DEFAULT_LOGIN_PATH);
+  }
+  return loginUrl;
+}
+
+function pointsToGatewayRoot(loginUrl: string, gatewayBaseUrl: string): boolean {
+  try {
+    const login = new URL(loginUrl);
+    const gateway = new URL(gatewayBaseUrl);
+    return (
+      login.origin === gateway.origin &&
+      trimUrlPath(login.pathname) === trimUrlPath(gateway.pathname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function trimUrlPath(pathname: string): string {
+  return pathname.replace(/\/+$/, '');
 }
 
 export function isFeishuSsoCallbackEnabled(
@@ -158,10 +202,10 @@ export function buildFeishuGatewayLoginUrl({
   }
 
   const url = new URL(config.loginUrl);
-  url.searchParams.set('redirect_uri', buildFeishuCallbackUrl(config));
   if (config.appId) {
     url.searchParams.set('appId', config.appId);
   }
+  url.searchParams.set('redirect_uri', buildFeishuCallbackUrl(config));
   const safeRedirect = normalizeRedirectTarget(redirect);
   if (safeRedirect) {
     url.searchParams.set('redirect', safeRedirect);
@@ -187,7 +231,7 @@ export async function getGatewayUserInfo(
       return null;
     }
 
-    return (await response.json()) as FeishuGatewayUserInfo;
+    return extractGatewayUserInfo(await response.json());
   } catch {
     return null;
   }
@@ -214,17 +258,68 @@ export async function validateGatewayToken(
   }
 }
 
+function extractGatewayUserInfo(payload: unknown): FeishuGatewayUserInfo | null {
+  const direct = toGatewayUserInfo(payload);
+  if (direct) {
+    return direct;
+  }
+  if (!isObjectRecord(payload) || !('data' in payload)) {
+    return null;
+  }
+  return toGatewayUserInfo(payload.data);
+}
+
+function toGatewayUserInfo(payload: unknown): FeishuGatewayUserInfo | null {
+  if (!isObjectRecord(payload)) {
+    return null;
+  }
+
+  const id = toFeishuField(payload.id);
+  const name = toFeishuField(payload.name);
+  const userCode = toFeishuField(payload.userCode);
+  const userNo = toFeishuField(payload.userNo);
+  const gender = toFeishuField(payload.gender);
+  const emaila = toFeishuField(payload.emaila);
+  const email = toFeishuField(payload.email);
+  const telephone = toFeishuField(payload.telephone);
+  const enabled = toFeishuField(payload.enabled);
+  const info: FeishuGatewayUserInfo = {
+    ...(id !== undefined ? { id } : {}),
+    ...(name !== undefined ? { name } : {}),
+    ...(userCode !== undefined ? { userCode } : {}),
+    ...(userNo !== undefined ? { userNo } : {}),
+    ...(gender !== undefined ? { gender } : {}),
+    ...(emaila !== undefined ? { emaila } : {}),
+    ...(email !== undefined ? { email } : {}),
+    ...(telephone !== undefined ? { telephone } : {}),
+    ...(enabled !== undefined ? { enabled } : {}),
+  };
+
+  return hasGatewayUserIdentity(info) ? info : null;
+}
+
+function hasGatewayUserIdentity(info: FeishuGatewayUserInfo): boolean {
+  return Boolean(
+    normalizeUserCode(stringValue(info.userCode)) ||
+      normalizeUserNo(stringValue(info.userNo)) ||
+      stringValue(info.id),
+  );
+}
+
 export function normalizeGatewayUserInfo(info: FeishuGatewayUserInfo): NormalizedFeishuUser | null {
   const feishuId = stringValue(info.id);
-  const userCode = stringValue(info.userCode);
+  const userCode = normalizeUserCode(stringValue(info.userCode));
   const name = stringValue(info.name);
   const userNo = normalizeUserNo(stringValue(info.userNo));
-  const username = buildUsername({ userCode, name, feishuId });
-  const email = normalizeEmail(stringValue(info.emaila)) ?? buildFallbackEmail(username);
+  const username = buildUsername({ userCode, userNo, feishuId });
+  const email =
+    normalizeEmail(stringValue(info.emaila)) ??
+    normalizeEmail(stringValue(info.email)) ??
+    buildFallbackEmail(username);
   const gender = normalizeGender(stringValue(info.gender));
   const telephone = stringValue(info.telephone);
 
-  if (!username || !email) {
+  if ((!userCode && !userNo && !feishuId) || !username || !email) {
     return null;
   }
 
@@ -234,6 +329,7 @@ export function normalizeGatewayUserInfo(info: FeishuGatewayUserInfo): Normalize
     enabled: normalizeEnabled(info.enabled),
     ...(feishuId ? { feishuId } : {}),
     ...(name ? { name } : {}),
+    ...(userCode ? { userCode } : {}),
     ...(userNo ? { userNo } : {}),
     ...(gender ? { gender } : {}),
     ...(telephone ? { telephone } : {}),
@@ -296,6 +392,7 @@ export function createFeishuSsoEntryController(deps: Pick<FeishuSsoControllerDep
 export function createFeishuSsoCallbackController(deps: FeishuSsoControllerDeps) {
   return async (req: Request, res: ExpressResponse, next: NextFunction): Promise<void> => {
     try {
+      logFeishuCallbackRequest(deps, req);
       const config = getFeishuSsoConfig();
       if (!isFeishuSsoCallbackEnabled(config)) {
         res.status(404).json({ message: 'Feishu SSO callback is not enabled' });
@@ -307,29 +404,38 @@ export function createFeishuSsoCallbackController(deps: FeishuSsoControllerDeps)
       }
       const storedRedirect = getStoredRedirect(req, res);
 
-      const bpmToken = readQueryString(req.query.bpmToken);
-      const legacyCode = readQueryString(req.query.code);
-      const token = bpmToken ?? legacyCode;
+      const { bpmToken, ssoToken, gitpToken, legacyCode } = readFeishuCallbackTokens(req);
+      const token = bpmToken ?? ssoToken ?? gitpToken ?? legacyCode;
       if (!token) {
-        res.status(400).json({ message: 'Missing authentication parameter: bpmToken or code' });
+        res.status(400).json({
+          message: 'Missing authentication parameter: bpmToken, ssoToken, gitpToken, or code',
+        });
         return;
       }
 
       deps.logger?.info('[Feishu SSO] Callback received', {
-        mode: bpmToken ? 'gateway_token' : 'legacy_code',
-        username_hint: readQueryString(req.query.userName),
-        redirect_present: Boolean(readQueryString(req.query.redirect)),
+        mode: getFeishuCallbackMode({ bpmToken, ssoToken, gitpToken }),
+        username_hint: readRequestString(req, 'userName') ?? readRequestString(req, 'username'),
+        redirect_present: Boolean(
+          readRequestString(req, 'redirect') ?? readRequestString(req, 'redirect_to'),
+        ),
         user_agent: req.headers['user-agent'],
       });
 
       const gatewayInfo = await getGatewayUserInfo(token, config);
       if (!gatewayInfo) {
+        deps.logger?.warn('[Feishu SSO] Gateway user lookup failed');
         res.status(401).json({ message: 'Feishu SSO authentication failed' });
         return;
       }
 
       const normalized = normalizeGatewayUserInfo(gatewayInfo);
       if (!normalized) {
+        deps.logger?.warn('[Feishu SSO] Gateway user info missing unique identity', {
+          has_user_code: Boolean(stringValue(gatewayInfo.userCode)),
+          has_user_no: Boolean(stringValue(gatewayInfo.userNo)),
+          has_id: Boolean(stringValue(gatewayInfo.id)),
+        });
         res.status(401).json({ message: 'Feishu SSO authentication failed' });
         return;
       }
@@ -373,7 +479,9 @@ export function createFeishuSsoCallbackController(deps: FeishuSsoControllerDeps)
       });
 
       const redirect =
-        normalizeRedirectTarget(readQueryString(req.query.redirect)) ??
+        normalizeRedirectTarget(
+          readRequestString(req, 'redirect') ?? readRequestString(req, 'redirect_to'),
+        ) ??
         storedRedirect ??
         config.successRedirect;
       res.redirect(303, redirect);
@@ -384,6 +492,67 @@ export function createFeishuSsoCallbackController(deps: FeishuSsoControllerDeps)
       next(error);
     }
   };
+}
+
+function logFeishuCallbackRequest(deps: Pick<FeishuSsoControllerDeps, 'logger'>, req: Request) {
+  const requestPayload = req as Request & {
+    body?: unknown;
+    cookies?: unknown;
+    originalUrl?: string;
+  };
+  deps.logger?.info('[Feishu SSO] Callback request payload (RAW)', {
+    method: req.method,
+    path: req.path,
+    originalUrl: requestPayload.originalUrl,
+    ip: req.ip,
+    params: req.params,
+    query: req.query,
+    body: requestPayload.body ?? null,
+    cookies: requestPayload.cookies ?? null,
+    headers: req.headers,
+  });
+}
+
+function getFeishuCallbackMode({
+  bpmToken,
+  ssoToken,
+  gitpToken,
+}: {
+  bpmToken?: string;
+  ssoToken?: string;
+  gitpToken?: string;
+}): string {
+  if (bpmToken) {
+    return 'bpm_token';
+  }
+  if (ssoToken) {
+    return 'sso_token';
+  }
+  if (gitpToken) {
+    return 'gitp_token';
+  }
+  return 'legacy_code';
+}
+
+function readFeishuCallbackTokens(req: Request): FeishuCallbackTokens {
+  return {
+    bpmToken: readRequestString(req, 'bpmToken'),
+    ssoToken: readRequestString(req, 'ssoToken'),
+    gitpToken: readRequestString(req, 'gitpToken'),
+    legacyCode: readRequestString(req, 'code'),
+  };
+}
+
+function readRequestString(req: Request, key: string): string | undefined {
+  const queryValue = readQueryString(req.query[key]);
+  if (queryValue) {
+    return queryValue;
+  }
+  const body = (req as Request & { body?: unknown }).body;
+  if (!isObjectRecord(body)) {
+    return undefined;
+  }
+  return readQueryString(body[key]);
 }
 
 async function fetchGateway(
@@ -427,7 +596,15 @@ async function findMatchingFeishuUser(
   deps: FeishuUserDeps,
   userInfo: NormalizedFeishuUser,
 ): Promise<IUser | null> {
-  const filters: FilterQuery<IUser>[] = [{ username: userInfo.username }];
+  const filters: FilterQuery<IUser>[] = [];
+  if (userInfo.userCode) {
+    filters.push({ userCode: userInfo.userCode }, { username: userInfo.userCode });
+  } else {
+    filters.push({ username: userInfo.username });
+  }
+  if (userInfo.userNo) {
+    filters.push({ userNo: userInfo.userNo });
+  }
   if (userInfo.feishuId) {
     filters.push(
       { feishuId: userInfo.feishuId },
@@ -435,9 +612,6 @@ async function findMatchingFeishuUser(
     );
   }
   filters.push({ email: userInfo.email });
-  if (userInfo.userNo) {
-    filters.push({ userNo: userInfo.userNo });
-  }
 
   for (const filter of filters) {
     const user = await deps.findUser(filter);
@@ -488,6 +662,8 @@ async function createFeishuUser(
       throw error;
     }
     deps.logger?.warn('[Feishu SSO] Duplicate user detected during create; retrying lookup', {
+      user_code: userInfo.userCode,
+      user_no: userInfo.userNo,
       username: userInfo.username,
       email: userInfo.email,
       feishu_id: userInfo.feishuId,
@@ -525,6 +701,7 @@ function buildFeishuUserBase(userInfo: NormalizedFeishuUser): Partial<IUser> {
     feishuEnabled: userInfo.enabled,
     ...(userInfo.name ? { name: userInfo.name } : {}),
     ...(userInfo.feishuId ? { feishuId: userInfo.feishuId, idOnTheSource: userInfo.feishuId } : {}),
+    ...(userInfo.userCode ? { userCode: userInfo.userCode } : {}),
     ...(userInfo.userNo ? { userNo: userInfo.userNo } : {}),
     ...(userInfo.gender ? { gender: userInfo.gender } : {}),
     ...(userInfo.telephone ? { telephone: userInfo.telephone } : {}),
@@ -570,6 +747,10 @@ function normalizeGender(value?: string): '1' | '2' | undefined {
   return value === '1' || value === '2' ? value : undefined;
 }
 
+function normalizeUserCode(value?: string): string | undefined {
+  return trimToUndefined(value)?.toLowerCase();
+}
+
 function normalizeUserNo(value?: string): string | undefined {
   if (!value || value === '0') {
     return undefined;
@@ -587,14 +768,14 @@ function normalizeEmail(value?: string): string | undefined {
 
 function buildUsername({
   userCode,
-  name,
+  userNo,
   feishuId,
 }: {
   userCode?: string;
-  name?: string;
+  userNo?: string;
   feishuId?: string;
 }): string {
-  const source = userCode ?? name?.replace(/\s+/g, '').toLowerCase() ?? '';
+  const source = userCode ?? (userNo ? `sso_${userNo}` : undefined) ?? '';
   const username = trimToUndefined(source);
   if (username) {
     return username.toLowerCase();
@@ -612,6 +793,22 @@ function stringValue(value: FeishuField): string | undefined {
     return undefined;
   }
   return trimToUndefined(String(value));
+}
+
+function toFeishuField(value: unknown): FeishuField {
+  if (
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'boolean' ||
+    value == null
+  ) {
+    return value;
+  }
+  return undefined;
+}
+
+function isObjectRecord(value: unknown): value is { [key: string]: unknown } {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function trimToUndefined(value?: string | null): string | undefined {

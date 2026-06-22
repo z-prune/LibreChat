@@ -95,6 +95,10 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
     feishuId: {
       type: String,
     },
+    userCode: {
+      type: String,
+      lowercase: true,
+    },
     userNo: {
       type: String,
     },
@@ -185,6 +189,14 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
 userSchema.index({ email: 1, tenantId: 1 }, { unique: true });
 userSchema.index({ role: 1, tenantId: 1 });
 userSchema.index({ idOnTheSource: 1, openidIssuer: 1, tenantId: 1 });
+userSchema.index(
+  { userCode: 1, tenantId: 1 },
+  { unique: true, partialFilterExpression: { userCode: { $exists: true } } },
+);
+userSchema.index(
+  { userNo: 1, tenantId: 1 },
+  { unique: true, partialFilterExpression: { userNo: { $exists: true } } },
+);
 
 const oAuthIdFields = [
   'googleId',
